@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 const KEY = 'wish.v1';
 const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const DEFAULT_CATS = [
@@ -60,6 +60,7 @@ const monthKey = iso => iso.slice(0, 7);
 const monthLabel = k => { const [y, m] = k.split('-'); return MONTHS[+m - 1] + ' ' + y; };
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+const isWish = i => !i.got && !i.ordered;
 const drop = it => (it.prev && it.price != null && it.price < it.prev) ? Math.round((1 - it.price / it.prev) * 100) : 0;
 
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 4000); }
@@ -73,9 +74,9 @@ function imgOf(it) {
 function card(it) {
   const d = drop(it);
   return `<div class="card">${imgOf(it)}<button class="open" data-act="open" data-id="${it.id}" aria-label="${esc(it.title)}"></button>
-    <button class="tick ${it.got ? 'on' : ''}" data-act="got" data-id="${it.id}" data-q="1" aria-label="${it.got ? 'Remettre dans mes envies' : 'Je l\'ai !'}">✓</button>
+    <button class="tick ${it.got ? 'on' : it.ordered ? 'mid' : ''}" data-act="status" data-id="${it.id}" aria-label="Où en est cette envie ?">${it.got ? '✓' : it.ordered ? '◷' : ''}</button>
     ${it.prio === 3 && !it.got ? '<span class="heart">♥</span>' : ''}
-    <div class="cb"><div class="ct">${esc(it.title)}</div><div class="cm">${it.price != null ? `<b class="num">${fmt(it.price)}</b>` : ''}${d ? `<span class="tag good">−${d}%</span>` : ''}${it.got && it.gotDate ? `<span class="tag">${MONTHS[+it.gotDate.slice(5, 7) - 1]} ${it.gotDate.slice(0, 4)}</span>` : ''}</div></div></div>`;
+    <div class="cb"><div class="ct">${esc(it.title)}</div><div class="cm">${it.price != null ? `<b class="num">${fmt(it.price)}</b>` : ''}${d ? `<span class="tag good">−${d}%</span>` : ''}${it.ordered ? '<span class="tag">En route</span>' : ''}${it.got && it.gotDate ? `<span class="tag">${MONTHS[+it.gotDate.slice(5, 7) - 1]} ${it.gotDate.slice(0, 4)}</span>` : ''}</div></div></div>`;
 }
 document.addEventListener('error', e => {
   const t = e.target;
@@ -103,9 +104,9 @@ function sorted(list) {
 
 function vFeed() {
   const all = S.items;
-  const todo = all.filter(i => !i.got);
+  const todo = all.filter(isWish);
   const total = todo.reduce((s, i) => s + (i.price || 0), 0);
-  let list = all.filter(i => ui.got ? i.got : !i.got);
+  let list = all.filter(isWish);
   if (ui.cat) list = list.filter(i => i.cat === ui.cat);
   if (ui.sub) list = list.filter(i => i.sub === ui.sub);
   if (ui.prio) list = list.filter(i => i.prio === ui.prio);
@@ -138,9 +139,9 @@ function vSubs() {
   const c = catOf(ui.catPage);
   if (ui.reorder) return `<h1>Ordre : ${esc(c.n)}</h1><p class="sub">Déplace les sous-catégories avec les boutons.</p>` + reorderList(c.s.map(x => [x, x]), 'sub', c.id);
   const h = [`<button class="chip" data-act="catback">‹ Catégories</button><h1 style="margin-top:12px">${esc(c.n)}</h1><p class="sub">Touche « Photo » pour choisir l'image d'une sous-catégorie.</p><div class="cats">`];
-  h.push(tile('Tout ' + c.n.toLowerCase(), S.items.filter(i => i.cat === c.id && !i.got).length, (S.catImgs || {})[c.id] || (S.items.find(i => i.cat === c.id && i.img) || {}).img, 'cat', c.id, 'data-go="1" data-all="1"'));
+  h.push(tile('Tout ' + c.n.toLowerCase(), S.items.filter(i => i.cat === c.id && isWish(i)).length, (S.catImgs || {})[c.id] || (S.items.find(i => i.cat === c.id && i.img) || {}).img, 'cat', c.id, 'data-go="1" data-all="1"'));
   c.s.forEach(sub => {
-    const its = S.items.filter(i => i.cat === c.id && i.sub === sub && !i.got);
+    const its = S.items.filter(i => i.cat === c.id && i.sub === sub && isWish(i));
     h.push(tile(sub, its.length, (S.subImgs || {})[c.id + '|' + sub] || (its.find(i => i.img) || {}).img, 'sub', sub, `data-cat="${c.id}" data-go="1"`));
   });
   h.push(`</div><button class="btn o" data-act="newsub">+ Ma propre sous-catégorie</button><button class="btn o" data-act="reorderToggle">Changer l'ordre</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
@@ -151,7 +152,7 @@ function vCats() {
   if (ui.reorder) return `<h1>Ordre des catégories</h1><p class="sub">Place chaque catégorie où tu veux, tout en haut ou tout en bas.</p>` + reorderList(cats().map(c => [c.id, c.n]), 'cat');
   const h = [`<h1>Catégories</h1><p class="sub">Touche « Photo » sur une catégorie pour choisir son image.</p><div class="cats">`];
   cats().forEach(c => {
-    const its = S.items.filter(i => i.cat === c.id && !i.got);
+    const its = S.items.filter(i => i.cat === c.id && isWish(i));
     h.push(tile(c.n, its.length, (S.catImgs || {})[c.id] || (its.find(i => i.img) || {}).img, 'catopen', c.id));
   });
   h.push(`</div><button class="btn o" data-act="newcat">+ Ma propre catégorie</button><button class="btn o" data-act="reorderToggle">Changer l'ordre</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
@@ -173,10 +174,13 @@ function vMonths() {
 }
 
 function vBought() {
+  const ord = S.items.filter(i => i.ordered && !i.got).sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
   const l = S.items.filter(i => i.got).sort((a, b) => (b.gotDate || b.added).localeCompare(a.gotDate || a.added));
   const total = l.reduce((t, i) => t + (i.price || 0), 0);
-  let h = `<h1>Mes achats</h1><p class="sub num">${l.length} article${l.length > 1 ? 's' : ''} à moi${total ? ' · ' + fmt(total) + ' au total' : ''}</p>`;
-  if (!l.length) return h + `<div class="empty"><p class="quote">Chaque envie réalisée<br>se retrouvera ici.</p><p>Sur une envie, touche le ✓ quand tu l'as achetée et reçue.</p></div>`;
+  let h = `<h1>Mes achats</h1><p class="sub num">${l.length} article${l.length > 1 ? 's' : ''} à moi${ord.length ? ' · ' + ord.length + ' en route' : ''}${total ? ' · ' + fmt(total) + ' au total' : ''}</p>`;
+  if (ord.length) h += `<h2>En attente de livraison<span class="muted small num" style="font-family:var(--sans);font-size:13px"> · ${ord.length} colis</span></h2><div class="grid">${ord.map(card).join('')}</div>`;
+  if (!l.length && ord.length) return h;
+  if (!l.length) return h + `<div class="empty"><p class="quote">Chaque envie réalisée<br>se retrouvera ici.</p><p>Sur une envie, touche le rond en haut à gauche pour dire si tu l'as commandée ou reçue.</p></div>`;
   const by = {};
   l.forEach(i => (by[monthKey(i.gotDate || i.added)] = by[monthKey(i.gotDate || i.added)] || []).push(i));
   Object.keys(by).sort().reverse().forEach(k => {
@@ -211,12 +215,22 @@ function detail(id) {
   openSheet(`${it.img ? `<img class="big" referrerpolicy="no-referrer" src="${esc(it.img)}" alt="" data-e="${ini(it.cat)}">` : `<div class="ph" style="border-radius:18px">${ini(it.cat)}</div>`}
     <h1 style="margin-top:14px">${esc(it.title)}</h1>
     <div style="margin:6px 0"><span class="price num">${it.price != null ? fmt(it.price) : '—'}</span>${d ? `<span class="old num">${fmt(it.prev)}</span> <span class="tag good">−${d}% 🎉</span>` : ''}</div>
-    <p class="muted small">${esc(c.n)}${it.sub ? ' › ' + esc(it.sub) : ''} · ajouté en ${monthLabel(monthKey(it.added))}${it.got && it.gotDate ? ' · à moi depuis ' + monthLabel(monthKey(it.gotDate)) : ''}${it.prio ? ' · ' + PRIOS[it.prio] : ''}</p>
+    <p class="muted small">${esc(c.n)}${it.sub ? ' › ' + esc(it.sub) : ''} · ajouté en ${monthLabel(monthKey(it.added))}${it.ordered ? '<span class="tag">En route</span>' : ''}${it.got && it.gotDate ? ' · à moi depuis ' + monthLabel(monthKey(it.gotDate)) : ''}${it.prio ? ' · ' + PRIOS[it.prio] : ''}</p>
     ${it.note ? `<p>${esc(it.note)}</p>` : ''}
     ${it.link ? `<a class="btn g" href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">Voir l'article</a>` : ''}
     ${sites.length ? `<h2>Où le trouver</h2>${sites.map(s => `<a class="site" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(s.name || host(s.url))}</span><b class="num">${s.price != null ? fmt(s.price) : ''}</b></a>`).join('')}` : ''}
-    <div class="row" style="margin-top:6px"><button class="btn ${it.got ? 'o' : 'g'}" data-act="got" data-id="${id}">${it.got ? 'Remettre dans mes envies' : "Je l'ai ! Acheté et reçu ✨"}</button></div>
+    <button class="btn g" data-act="status" data-id="${id}">${it.got ? 'Acheté et reçu ✓' : it.ordered ? 'Commandé, en attente de livraison' : 'Où en est cette envie ?'}</button>
     <div class="row"><button class="btn o" data-act="edit" data-id="${id}">Modifier</button><button class="btn o" data-act="del" data-id="${id}">Supprimer</button></div>`);
+}
+
+function statusSheet(id) {
+  const it = S.items.find(i => i.id === id); if (!it) return;
+  const cur = it.got ? 'got' : it.ordered ? 'ordered' : 'wish';
+  const o = (k, t, sub) => `<button class="stat ${cur === k ? 'on' : ''}" data-act="setstatus" data-id="${id}" data-s="${k}"><b>${t}</b><span class="small muted">${sub}</span></button>`;
+  openSheet(`<h1>${esc(it.title)}</h1><p class="sub">Où en est cette envie ?</p>
+    ${o('wish', 'Dans mes envies', "Pas encore commandée")}
+    ${o('ordered', 'Commandé, en attente de livraison', "C'est parti, j'attends le colis")}
+    ${o('got', 'Acheté et reçu ✨', "Je l'ai, elle va dans Mes achats")}`);
 }
 
 function form(it) {
@@ -338,6 +352,15 @@ document.addEventListener('click', async e => {
   else if (a === 'edit') form(S.items.find(i => i.id === id));
   else if (a === 'fetch') fetchMeta();
   else if (a === 'saveItem') saveItem();
+  else if (a === 'status') statusSheet(id);
+  else if (a === 'setstatus') {
+    const it = S.items.find(i => i.id === id), st = b.dataset.s, today = new Date().toISOString().slice(0, 10);
+    it.got = st === 'got'; it.ordered = st === 'ordered';
+    if (it.got) { it.gotDate = it.gotDate || today; } else delete it.gotDate;
+    if (it.ordered) it.orderDate = it.orderDate || today; else if (!it.got) delete it.orderDate;
+    save(); const y = window.scrollY; closeSheet(); render(); window.scrollTo(0, y);
+    toast(st === 'got' ? 'Bravo, une envie de réalisée ! Elle est dans Mes achats ✨' : st === 'ordered' ? 'Commandé ! Elle t\'attend dans Mes achats 📦' : 'Remise dans tes envies');
+  }
   else if (a === 'got') { const it = S.items.find(i => i.id === id); it.got = !it.got; if (it.got) it.gotDate = new Date().toISOString().slice(0, 10); else delete it.gotDate; save(); const y = window.scrollY; closeSheet(); render(); window.scrollTo(0, y); toast(it.got ? 'Bravo, une envie de réalisée ! Elle est dans Mes achats ✨' : 'Remise dans tes envies'); }
   else if (a === 'del') {
     if (b.dataset.sure) { S.items = S.items.filter(i => i.id !== id); save(); closeSheet(); render(); }

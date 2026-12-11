@@ -68,3 +68,6 @@ input,select,textarea{width:100%;min-height:46px;border-radius:14px;border:1px s
 .card .tick.on{background:var(--gold);color:var(--gold-ink)}
 .card .heart{z-index:2}
 .nav button{font-size:10.5px}
+.card .tick.mid{background:var(--gold-soft);color:var(--gold)}
+.stat{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding:14px 16px;margin-top:10px;background:var(--surface);border:1.5px solid var(--line);border-radius:16px;min-height:60px}
+.stat.on{border-color:var(--gold);background:var(--gold-soft)}
