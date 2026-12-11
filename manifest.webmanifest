@@ -1,6 +1,6 @@
 {
-  "name": "Mes envies",
-  "short_name": "Mes envies",
+  "name": "Wishlist",
+  "short_name": "Wishlist",
   "description": "Ma wishlist en images.",
   "lang": "fr",
   "start_url": "./",

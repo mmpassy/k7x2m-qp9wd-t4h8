@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 const KEY = 'wish.v1';
 const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const DEFAULT_CATS = [
@@ -92,7 +92,7 @@ function vFeed() {
   if (ui.sub) list = list.filter(i => i.sub === ui.sub);
   if (ui.month) list = list.filter(i => monthKey(i.added) === ui.month);
   const cs = cats().filter(c => all.some(i => i.cat === c.id));
-  let h = `<h1>Mes envies</h1><p class="sub num">${todo.length} envie${todo.length > 1 ? 's' : ''}${total ? ' · ' + fmt(total) + ' en tout' : ''}</p>`;
+  let h = `<h1>Wishlist</h1><p class="sub num">${todo.length} envie${todo.length > 1 ? 's' : ''}${total ? ' · ' + fmt(total) + ' en tout' : ''}</p>`;
   h += `<div class="chips"><button class="chip ${!ui.cat && !ui.got ? 'on' : ''}" data-act="cat" data-id="">Tout</button>${cs.map(c => `<button class="chip ${ui.cat === c.id ? 'on' : ''}" data-act="cat" data-id="${c.id}">${esc(c.n)}</button>`).join('')}</div>`;
   if (ui.cat) {
     const subs = catOf(ui.cat).s.filter(s => all.some(i => i.cat === ui.cat && i.sub === s));
