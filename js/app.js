@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 const KEY = 'wish.v1';
 const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const DEFAULT_CATS = [
