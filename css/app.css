@@ -60,3 +60,4 @@ input,select,textarea{width:100%;min-height:46px;border-radius:14px;border:1px s
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(140px + var(--safe-b));z-index:40;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;max-width:90%;font-size:14px;text-align:center}
 .empty{text-align:center;padding:50px 20px;color:var(--muted)}.empty .e{font-size:48px}
 .quote{font:italic 500 19px/1.35 var(--serif);color:var(--muted);margin:0 0 14px}
+.chip.s.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}

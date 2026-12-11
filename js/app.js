@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const APP_VERSION = 5;
+const APP_VERSION = 6;
 const KEY = 'wish.v1';
 const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const DEFAULT_CATS = [
@@ -23,7 +23,7 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 let S = load();
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.items) return s; } catch (e) {}
-  return { items: [], customCats: [], customSubs: {}, catImgs: {} };
+  return { items: [], customCats: [], customSubs: {}, catImgs: {}, subImgs: {} };
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
@@ -35,7 +35,7 @@ function cats() {
 }
 const catOf = id => cats().find(c => c.id === id) || DEFAULT_CATS[DEFAULT_CATS.length - 1];
 
-const ui = { tab: 'feed', cat: null, sub: null, sort: 'recent', got: false, month: null };
+const ui = { catPage: null, tab: 'feed', cat: null, sub: null, sort: 'recent', got: false, month: null };
 let draft = null, pickCat = null;
 
 const fmt = n => n == null || isNaN(n) ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
@@ -95,7 +95,7 @@ function vFeed() {
   let h = `<h1>Wishlist</h1><p class="sub num">${todo.length} envie${todo.length > 1 ? 's' : ''}${total ? ' · ' + fmt(total) + ' en tout' : ''}</p>`;
   h += `<div class="chips"><button class="chip ${!ui.cat && !ui.got ? 'on' : ''}" data-act="cat" data-id="">Tout</button>${cs.map(c => `<button class="chip ${ui.cat === c.id ? 'on' : ''}" data-act="cat" data-id="${c.id}">${esc(c.n)}</button>`).join('')}</div>`;
   if (ui.cat) {
-    const subs = catOf(ui.cat).s.filter(s => all.some(i => i.cat === ui.cat && i.sub === s));
+    const subs = catOf(ui.cat).s;
     if (subs.length) h += `<div class="chips"><button class="chip s ${!ui.sub ? 'on' : ''}" data-act="sub" data-id="">Toutes</button>${subs.map(s => `<button class="chip s ${ui.sub === s ? 'on' : ''}" data-act="sub" data-id="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
   }
   h += `<div class="tools"><select id="sort" aria-label="Trier"><option value="recent">Plus récentes</option><option value="asc">Prix : du moins cher au plus cher</option><option value="desc">Prix : du plus cher au moins cher</option><option value="prio">Mes coups de cœur d'abord</option></select>
@@ -109,16 +109,29 @@ function vFeed() {
   return h;
 }
 
+function tile(label, count, cover, act, id, extra) {
+  return `<div class="cat ${cover ? '' : 'noimg'}">${cover ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(cover)}" alt="" data-e="${esc(label.charAt(0))}">` : ''}
+      <button class="open" data-act="${act}" data-id="${esc(id)}" ${extra || ''} aria-label="${esc(label)}"></button>
+      <span class="l"><div class="n">${esc(label)}</div><div class="c">${count} envie${count > 1 ? 's' : ''}</div></span>
+      <button class="pic" data-act="catimg" data-id="${esc(id)}" ${extra || ''}>Photo</button></div>`;
+}
+function vSubs() {
+  const c = catOf(ui.catPage);
+  const h = [`<button class="chip" data-act="catback">‹ Catégories</button><h1 style="margin-top:12px">${esc(c.n)}</h1><p class="sub">Touche « Photo » pour choisir l'image d'une sous-catégorie.</p><div class="cats">`];
+  h.push(tile('Tout ' + c.n.toLowerCase(), S.items.filter(i => i.cat === c.id && !i.got).length, (S.catImgs || {})[c.id] || (S.items.find(i => i.cat === c.id && i.img) || {}).img, 'cat', c.id, 'data-go="1" data-all="1"'));
+  c.s.forEach(sub => {
+    const its = S.items.filter(i => i.cat === c.id && i.sub === sub && !i.got);
+    h.push(tile(sub, its.length, (S.subImgs || {})[c.id + '|' + sub] || (its.find(i => i.img) || {}).img, 'sub', sub, `data-cat="${c.id}" data-go="1"`));
+  });
+  h.push(`</div><button class="btn o" data-act="newsub">+ Ma propre sous-catégorie</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
+  return h.join('');
+}
 function vCats() {
+  if (ui.catPage) return vSubs();
   const h = [`<h1>Catégories</h1><p class="sub">Touche « Photo » sur une catégorie pour choisir son image.</p><div class="cats">`];
   cats().forEach(c => {
     const its = S.items.filter(i => i.cat === c.id && !i.got);
-    const own = (S.catImgs || {})[c.id];
-    const cover = own || (its.find(i => i.img) || {}).img;
-    h.push(`<div class="cat ${cover ? '' : 'noimg'}">${cover ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(cover)}" alt="" data-e="${esc(c.n.charAt(0))}">` : ''}
-      <button class="open" data-act="cat" data-id="${c.id}" data-go="1" aria-label="${esc(c.n)}"></button>
-      <span class="l"><div class="n">${esc(c.n)}</div><div class="c">${its.length} envie${its.length > 1 ? 's' : ''}</div></span>
-      <button class="pic" data-act="catimg" data-id="${c.id}">Photo</button></div>`);
+    h.push(tile(c.n, its.length, (S.catImgs || {})[c.id] || (its.find(i => i.img) || {}).img, 'catopen', c.id));
   });
   h.push(`</div><button class="btn o" data-act="newcat">+ Ma propre catégorie</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
   return h.join('');
@@ -265,8 +278,15 @@ function importItems(arr) {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
-  if (a === 'tab') { ui.tab = b.dataset.tab; if (ui.tab === 'feed') { ui.cat = ui.sub = ui.month = null; ui.got = false; } render(); window.scrollTo(0, 0); }
-  else if (a === 'cat') { ui.cat = id || null; ui.sub = null; ui.month = null; if (!id) ui.got = false; if (b.dataset.go) ui.tab = 'feed'; render(); window.scrollTo(0, 0); }
+  if (a === 'tab') { ui.tab = b.dataset.tab; ui.catPage = null; if (ui.tab === 'feed') { ui.cat = ui.sub = ui.month = null; ui.got = false; } render(); window.scrollTo(0, 0); }
+  else if (a === 'catopen') { ui.catPage = id; render(); window.scrollTo(0, 0); }
+  else if (a === 'catback') { ui.catPage = null; render(); window.scrollTo(0, 0); }
+  else if (a === 'newsub') {
+    const n = (prompt('Nom de la sous-catégorie ?') || '').trim(); if (!n) return;
+    const c = catOf(ui.catPage); if (DEFAULT_CATS.find(x => x.id === c.id)) (S.customSubs[c.id] = S.customSubs[c.id] || []).push(n); else c.s.push(n); save(); render();
+  }
+  else if (a === 'sub' && b.dataset.go) { ui.cat = b.dataset.cat; ui.sub = id; ui.month = null; ui.got = false; ui.tab = 'feed'; ui.catPage = null; render(); window.scrollTo(0, 0); }
+  else if (a === 'cat') { ui.cat = id || null; ui.sub = null; ui.month = null; if (!id) ui.got = false; if (b.dataset.go) { ui.tab = 'feed'; ui.catPage = null; } render(); window.scrollTo(0, 0); }
   else if (a === 'sub') { ui.sub = id || null; render(); }
   else if (a === 'gotToggle') { ui.got = !ui.got; render(); }
   else if (a === 'month') { ui.month = id || null; ui.tab = 'feed'; ui.cat = ui.sub = null; ui.got = false; render(); window.scrollTo(0, 0); }
@@ -281,7 +301,7 @@ document.addEventListener('click', async e => {
     if (b.dataset.sure) { S.items = S.items.filter(i => i.id !== id); save(); closeSheet(); render(); }
     else { b.dataset.sure = 1; b.textContent = 'Sûre ? Touche encore'; }
   }
-  else if (a === 'catimg') { pickCat = id; $('#cat-file').click(); }
+  else if (a === 'catimg') { pickCat = b.dataset.cat ? b.dataset.cat + '|' + id : id; $('#cat-file').click(); }
   else if (a === 'newcat') {
     const n = (prompt('Nom de la catégorie ?') || '').trim(); if (!n) return;
     S.customCats.push({ id: 'c' + uid(), n, e: '', s: [] }); save(); render();
@@ -305,7 +325,7 @@ document.addEventListener('change', async e => {
     if (n) { const c = DEFAULT_CATS.find(x => x.id === cid); if (c) { (S.customSubs[cid] = S.customSubs[cid] || []).push(n); } else { catOf(cid).s.push(n); } save(); draft.sub = n; }
     fillSubs();
   }
-  else if (t.id === 'cat-file' && t.files[0] && pickCat) { try { S.catImgs = S.catImgs || {}; S.catImgs[pickCat] = await resizeImage(t.files[0]); if (save()) render(); } catch (err) { toast("Cette photo ne s'ouvre pas."); } t.value = ''; }
+  else if (t.id === 'cat-file' && t.files[0] && pickCat) { try { const store = pickCat.includes('|') ? (S.subImgs = S.subImgs || {}) : (S.catImgs = S.catImgs || {}); store[pickCat] = await resizeImage(t.files[0]); if (save()) render(); } catch (err) { toast("Cette photo ne s'ouvre pas."); } t.value = ''; }
   else if (t.id === 'f-file' && t.files[0]) { try { draft.img = await resizeImage(t.files[0]); $('#f-img').value = ''; setPrev(draft.img); } catch (err) { toast("Cette photo ne s'ouvre pas."); } }
   else if (t.id === 'f-img') { draft.img = t.value.trim(); setPrev(draft.img); }
 });
