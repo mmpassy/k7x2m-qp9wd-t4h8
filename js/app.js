@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 const KEY = 'wish.v1';
 const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const DEFAULT_CATS = [
@@ -23,19 +23,35 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 let S = load();
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.items) return s; } catch (e) {}
-  return { items: [], customCats: [], customSubs: {}, catImgs: {}, subImgs: {} };
+  return { items: [], customCats: [], customSubs: {}, catImgs: {}, subImgs: {}, catOrder: [], subOrder: {} };
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
   catch (e) { toast("Mémoire du téléphone pleine : essaie des photos plus petites 🙂"); return false; }
 }
+const rank = (arr, k) => { const i = (arr || []).indexOf(k); return i < 0 ? 1e6 : i; };
 function cats() {
-  const base = DEFAULT_CATS.map(c => ({ ...c, s: [...c.s, ...((S.customSubs || {})[c.id] || [])] }));
-  return base.concat(S.customCats || []);
+  const base = DEFAULT_CATS.map(c => ({ ...c, s: [...c.s, ...((S.customSubs || {})[c.id] || [])] })).concat((S.customCats || []).map(c => ({ ...c })));
+  base.forEach(c => { const o = (S.subOrder || {})[c.id]; c.s = c.s.slice().sort((a, b) => rank(o, a) - rank(o, b)); });
+  return base.sort((a, b) => rank(S.catOrder, a.id) - rank(S.catOrder, b.id));
+}
+function addSub(cid, name) {
+  if (DEFAULT_CATS.find(x => x.id === cid)) (S.customSubs[cid] = S.customSubs[cid] || []).push(name);
+  else { const c = S.customCats.find(x => x.id === cid); if (c) c.s.push(name); }
+  save();
+}
+function moveIn(list, id, dir) {
+  const i = list.indexOf(id); if (i < 0) return list; list.splice(i, 1);
+  const j = dir === 'top' ? 0 : dir === 'bottom' ? list.length : dir === 'up' ? Math.max(0, i - 1) : Math.min(list.length, i + 1);
+  list.splice(j, 0, id); return list;
+}
+function reorderList(items, kind, cid) {
+  return `<div>${items.map(([id, label]) => `<div class="mv"><span>${esc(label)}</span><span class="mvb">${[['top', 'Haut'], ['up', '↑'], ['down', '↓'], ['bottom', 'Bas']].map(d => `<button data-act="move" data-kind="${kind}" data-cat="${esc(cid || '')}" data-id="${esc(id)}" data-dir="${d[0]}">${d[1]}</button>`).join('')}</span></div>`).join('')}</div>
+  <button class="btn g" data-act="reorderToggle">Terminé</button>`;
 }
 const catOf = id => cats().find(c => c.id === id) || DEFAULT_CATS[DEFAULT_CATS.length - 1];
 
-const ui = { catPage: null, tab: 'feed', cat: null, sub: null, sort: 'recent', got: false, month: null };
+const ui = { reorder: false, catPage: null, tab: 'feed', cat: null, sub: null, sort: 'recent', got: false, month: null };
 let draft = null, pickCat = null;
 
 const fmt = n => n == null || isNaN(n) ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
@@ -68,7 +84,7 @@ document.addEventListener('error', e => {
 function render() {
   const nav = [['feed', '✦', 'Envies'], ['cats', '▦', 'Catégories'], ['months', '◷', 'Mois'], ['more', '⋯', 'Plus']];
   $('#nav').innerHTML = nav.map(n => `<button class="${ui.tab === n[0] ? 'on' : ''}" data-act="tab" data-tab="${n[0]}"><span class="i">${n[1]}</span>${n[2]}</button>`).join('');
-  $('#fab').classList.toggle('hidden', ui.tab === 'more');
+  $('#fab').classList.toggle('hidden', ui.tab === 'more' || ui.reorder);
   const v = { feed: vFeed, cats: vCats, months: vMonths, more: vMore }[ui.tab];
   $('#main').innerHTML = v();
 }
@@ -117,23 +133,25 @@ function tile(label, count, cover, act, id, extra) {
 }
 function vSubs() {
   const c = catOf(ui.catPage);
+  if (ui.reorder) return `<h1>Ordre : ${esc(c.n)}</h1><p class="sub">Déplace les sous-catégories avec les boutons.</p>` + reorderList(c.s.map(x => [x, x]), 'sub', c.id);
   const h = [`<button class="chip" data-act="catback">‹ Catégories</button><h1 style="margin-top:12px">${esc(c.n)}</h1><p class="sub">Touche « Photo » pour choisir l'image d'une sous-catégorie.</p><div class="cats">`];
   h.push(tile('Tout ' + c.n.toLowerCase(), S.items.filter(i => i.cat === c.id && !i.got).length, (S.catImgs || {})[c.id] || (S.items.find(i => i.cat === c.id && i.img) || {}).img, 'cat', c.id, 'data-go="1" data-all="1"'));
   c.s.forEach(sub => {
     const its = S.items.filter(i => i.cat === c.id && i.sub === sub && !i.got);
     h.push(tile(sub, its.length, (S.subImgs || {})[c.id + '|' + sub] || (its.find(i => i.img) || {}).img, 'sub', sub, `data-cat="${c.id}" data-go="1"`));
   });
-  h.push(`</div><button class="btn o" data-act="newsub">+ Ma propre sous-catégorie</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
+  h.push(`</div><button class="btn o" data-act="newsub">+ Ma propre sous-catégorie</button><button class="btn o" data-act="reorderToggle">Changer l'ordre</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
   return h.join('');
 }
 function vCats() {
   if (ui.catPage) return vSubs();
+  if (ui.reorder) return `<h1>Ordre des catégories</h1><p class="sub">Place chaque catégorie où tu veux, tout en haut ou tout en bas.</p>` + reorderList(cats().map(c => [c.id, c.n]), 'cat');
   const h = [`<h1>Catégories</h1><p class="sub">Touche « Photo » sur une catégorie pour choisir son image.</p><div class="cats">`];
   cats().forEach(c => {
     const its = S.items.filter(i => i.cat === c.id && !i.got);
     h.push(tile(c.n, its.length, (S.catImgs || {})[c.id] || (its.find(i => i.img) || {}).img, 'catopen', c.id));
   });
-  h.push(`</div><button class="btn o" data-act="newcat">+ Ma propre catégorie</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
+  h.push(`</div><button class="btn o" data-act="newcat">+ Ma propre catégorie</button><button class="btn o" data-act="reorderToggle">Changer l'ordre</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
   return h.join('');
 }
 
@@ -278,12 +296,19 @@ function importItems(arr) {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
-  if (a === 'tab') { ui.tab = b.dataset.tab; ui.catPage = null; if (ui.tab === 'feed') { ui.cat = ui.sub = ui.month = null; ui.got = false; } render(); window.scrollTo(0, 0); }
+  if (a === 'tab') { ui.tab = b.dataset.tab; ui.catPage = null; ui.reorder = false; if (ui.tab === 'feed') { ui.cat = ui.sub = ui.month = null; ui.got = false; } render(); window.scrollTo(0, 0); }
+  else if (a === 'reorderToggle') { ui.reorder = !ui.reorder; render(); window.scrollTo(0, 0); }
+  else if (a === 'move') {
+    const y = window.scrollY;
+    if (b.dataset.kind === 'cat') S.catOrder = moveIn(cats().map(c => c.id), id, b.dataset.dir);
+    else { S.subOrder = S.subOrder || {}; S.subOrder[b.dataset.cat] = moveIn(catOf(b.dataset.cat).s.slice(), id, b.dataset.dir); }
+    save(); render(); window.scrollTo(0, y);
+  }
   else if (a === 'catopen') { ui.catPage = id; render(); window.scrollTo(0, 0); }
   else if (a === 'catback') { ui.catPage = null; render(); window.scrollTo(0, 0); }
   else if (a === 'newsub') {
     const n = (prompt('Nom de la sous-catégorie ?') || '').trim(); if (!n) return;
-    const c = catOf(ui.catPage); if (DEFAULT_CATS.find(x => x.id === c.id)) (S.customSubs[c.id] = S.customSubs[c.id] || []).push(n); else c.s.push(n); save(); render();
+    addSub(ui.catPage, n); render();
   }
   else if (a === 'sub' && b.dataset.go) { ui.cat = b.dataset.cat; ui.sub = id; ui.month = null; ui.got = false; ui.tab = 'feed'; ui.catPage = null; render(); window.scrollTo(0, 0); }
   else if (a === 'cat') { ui.cat = id || null; ui.sub = null; ui.month = null; if (!id) ui.got = false; if (b.dataset.go) { ui.tab = 'feed'; ui.catPage = null; } render(); window.scrollTo(0, 0); }
@@ -312,7 +337,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'exportAll') { try { await navigator.clipboard.writeText(JSON.stringify(S)); toast('Sauvegarde copiée ✓ Colle-la dans une note.'); } catch (err) { toast("Copie impossible ici."); } }
   else if (a === 'restore') {
-    try { const s = JSON.parse($('#restore').value); if (!s.items) throw 0; S = s; S.customCats = S.customCats || []; S.customSubs = S.customSubs || {}; S.catImgs = S.catImgs || {}; save(); ui.tab = 'feed'; render(); toast('Sauvegarde restaurée ✓'); }
+    try { const s = JSON.parse($('#restore').value); if (!s.items) throw 0; S = s; S.customCats = S.customCats || []; S.customSubs = S.customSubs || {}; S.catImgs = S.catImgs || {}; S.subImgs = S.subImgs || {}; S.catOrder = S.catOrder || []; S.subOrder = S.subOrder || {}; save(); ui.tab = 'feed'; render(); toast('Sauvegarde restaurée ✓'); }
     catch (err) { toast("Cette sauvegarde n'est pas valide."); }
   }
 });
@@ -322,7 +347,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'f-cat') { draft.sub = ''; fillSubs(); }
   else if (t.id === 'f-sub' && t.value === '__new') {
     const n = (prompt('Nom de la sous-catégorie ?') || '').trim(); const cid = $('#f-cat').value;
-    if (n) { const c = DEFAULT_CATS.find(x => x.id === cid); if (c) { (S.customSubs[cid] = S.customSubs[cid] || []).push(n); } else { catOf(cid).s.push(n); } save(); draft.sub = n; }
+    if (n) { addSub(cid, n); draft.sub = n; }
     fillSubs();
   }
   else if (t.id === 'cat-file' && t.files[0] && pickCat) { try { const store = pickCat.includes('|') ? (S.subImgs = S.subImgs || {}) : (S.catImgs = S.catImgs || {}); store[pickCat] = await resizeImage(t.files[0]); if (save()) render(); } catch (err) { toast("Cette photo ne s'ouvre pas."); } t.value = ''; }

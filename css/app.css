@@ -61,3 +61,5 @@ input,select,textarea{width:100%;min-height:46px;border-radius:14px;border:1px s
 .empty{text-align:center;padding:50px 20px;color:var(--muted)}.empty .e{font-size:48px}
 .quote{font:italic 500 19px/1.35 var(--serif);color:var(--muted);margin:0 0 14px}
 .chip.s.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.mv{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--surface);border-radius:14px;padding:8px 8px 8px 14px;margin-bottom:8px;box-shadow:var(--shadow)}
+.mvb{display:flex;gap:6px}.mvb button{min-width:44px;min-height:40px;border-radius:12px;background:var(--surface-2);font-size:14px}
