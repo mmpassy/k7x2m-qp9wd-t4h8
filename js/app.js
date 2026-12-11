@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 const KEY = 'wish.v1';
 const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const DEFAULT_CATS = [
@@ -51,7 +51,7 @@ function reorderList(items, kind, cid) {
 }
 const catOf = id => cats().find(c => c.id === id) || DEFAULT_CATS[DEFAULT_CATS.length - 1];
 
-const ui = { prio: null, reorder: false, catPage: null, tab: 'feed', cat: null, sub: null, sort: 'recent', got: false, month: null };
+const ui = { status: null, prio: null, reorder: false, catPage: null, tab: 'feed', cat: null, sub: null, sort: 'recent', got: false, month: null };
 let draft = null, pickCat = null;
 
 const fmt = n => n == null || isNaN(n) ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
@@ -76,7 +76,7 @@ function card(it) {
   return `<div class="card">${imgOf(it)}<button class="open" data-act="open" data-id="${it.id}" aria-label="${esc(it.title)}"></button>
     <button class="tick ${it.got ? 'on' : it.ordered ? 'mid' : ''}" data-act="status" data-id="${it.id}" aria-label="Où en est cette envie ?">${it.got ? '✓' : it.ordered ? '◷' : ''}</button>
     ${it.prio === 3 && !it.got ? '<span class="heart">♥</span>' : ''}
-    <div class="cb"><div class="ct">${esc(it.title)}</div><div class="cm">${it.price != null ? `<b class="num">${fmt(it.price)}</b>` : ''}${d ? `<span class="tag good">−${d}%</span>` : ''}${it.ordered ? '<span class="tag">En route</span>' : ''}${it.got && it.gotDate ? `<span class="tag">${MONTHS[+it.gotDate.slice(5, 7) - 1]} ${it.gotDate.slice(0, 4)}</span>` : ''}</div></div></div>`;
+    <div class="cb"><div class="ct">${esc(it.title)}</div><div class="cm">${it.price != null ? `<b class="num">${fmt(it.price)}</b>` : ''}${d ? `<span class="tag good">−${d}%</span>` : ''}${it.ordered && !it.got ? '<span class="tag">En route 📦</span>' : ''}${it.got ? '<span class="tag good">Acheté ✓</span>' : ''}</div></div></div>`;
 }
 document.addEventListener('error', e => {
   const t = e.target;
@@ -106,18 +106,20 @@ function vFeed() {
   const all = S.items;
   const todo = all.filter(isWish);
   const total = todo.reduce((s, i) => s + (i.price || 0), 0);
-  let list = all.filter(isWish);
+  const stOf = i => i.got ? 'got' : i.ordered ? 'ordered' : 'wish';
+  let list = all.filter(i => !ui.status || stOf(i) === ui.status);
   if (ui.cat) list = list.filter(i => i.cat === ui.cat);
   if (ui.sub) list = list.filter(i => i.sub === ui.sub);
   if (ui.prio) list = list.filter(i => i.prio === ui.prio);
   if (ui.month) list = list.filter(i => monthKey(i.added) === ui.month);
   const cs = cats().filter(c => all.some(i => i.cat === c.id));
-  let h = `<h1>Wishlist</h1><p class="sub num">${todo.length} envie${todo.length > 1 ? 's' : ''}${total ? ' · ' + fmt(total) + ' en tout' : ''}</p>`;
+  let h = `<h1>Wishlist</h1><p class="sub num">${todo.length} à acheter${total ? ' · ' + fmt(total) : ''}${all.some(i => i.ordered && !i.got) ? ' · ' + all.filter(i => i.ordered && !i.got).length + ' en route' : ''}${all.some(i => i.got) ? ' · ' + all.filter(i => i.got).length + ' acheté' + (all.filter(i => i.got).length > 1 ? 's' : '') : ''}</p>`;
   h += `<div class="chips"><button class="chip ${!ui.cat && !ui.got ? 'on' : ''}" data-act="cat" data-id="">Tout</button>${cs.map(c => `<button class="chip ${ui.cat === c.id ? 'on' : ''}" data-act="cat" data-id="${c.id}">${esc(c.n)}</button>`).join('')}</div>`;
   if (ui.cat) {
     const subs = catOf(ui.cat).s;
     if (subs.length) h += `<div class="chips"><button class="chip s ${!ui.sub ? 'on' : ''}" data-act="sub" data-id="">Toutes</button>${subs.map(s => `<button class="chip s ${ui.sub === s ? 'on' : ''}" data-act="sub" data-id="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
   }
+  h += `<div class="chips">${[[null, 'Tout'], ['wish', 'À acheter'], ['ordered', 'En route'], ['got', 'Acheté ✓']].map(x => `<button class="chip s ${ui.status === x[0] ? 'on' : ''}" data-act="status-f" data-id="${x[0] || ''}">${x[1]}</button>`).join('')}</div>`;
   h += `<div class="chips"><button class="chip s ${!ui.prio ? 'on' : ''}" data-act="prio" data-id="">Toutes mes envies</button>${[3, 2, 1].map(p => `<button class="chip s ${ui.prio === p ? 'on' : ''}" data-act="prio" data-id="${p}">${PRIOS[p]}</button>`).join('')}</div>`;
   h += `<div class="tools"><select id="sort" aria-label="Trier"><option value="recent">Plus récentes</option><option value="asc">Prix : du moins cher au plus cher</option><option value="desc">Prix : du plus cher au moins cher</option><option value="prio">Mes coups de cœur d'abord</option></select></div>`;
   if (ui.month) h += `<div class="chips"><button class="chip on" data-act="month" data-id="">${cap(monthLabel(ui.month))} ✕</button></div>`;
@@ -139,9 +141,9 @@ function vSubs() {
   const c = catOf(ui.catPage);
   if (ui.reorder) return `<h1>Ordre : ${esc(c.n)}</h1><p class="sub">Déplace les sous-catégories avec les boutons.</p>` + reorderList(c.s.map(x => [x, x]), 'sub', c.id);
   const h = [`<button class="chip" data-act="catback">‹ Catégories</button><h1 style="margin-top:12px">${esc(c.n)}</h1><p class="sub">Touche « Photo » pour choisir l'image d'une sous-catégorie.</p><div class="cats">`];
-  h.push(tile('Tout ' + c.n.toLowerCase(), S.items.filter(i => i.cat === c.id && isWish(i)).length, (S.catImgs || {})[c.id] || (S.items.find(i => i.cat === c.id && i.img) || {}).img, 'cat', c.id, 'data-go="1" data-all="1"'));
+  h.push(tile('Tout ' + c.n.toLowerCase(), S.items.filter(i => i.cat === c.id).length, (S.catImgs || {})[c.id] || (S.items.find(i => i.cat === c.id && i.img) || {}).img, 'cat', c.id, 'data-go="1" data-all="1"'));
   c.s.forEach(sub => {
-    const its = S.items.filter(i => i.cat === c.id && i.sub === sub && isWish(i));
+    const its = S.items.filter(i => i.cat === c.id && i.sub === sub);
     h.push(tile(sub, its.length, (S.subImgs || {})[c.id + '|' + sub] || (its.find(i => i.img) || {}).img, 'sub', sub, `data-cat="${c.id}" data-go="1"`));
   });
   h.push(`</div><button class="btn o" data-act="newsub">+ Ma propre sous-catégorie</button><button class="btn o" data-act="reorderToggle">Changer l'ordre</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
@@ -152,7 +154,7 @@ function vCats() {
   if (ui.reorder) return `<h1>Ordre des catégories</h1><p class="sub">Place chaque catégorie où tu veux, tout en haut ou tout en bas.</p>` + reorderList(cats().map(c => [c.id, c.n]), 'cat');
   const h = [`<h1>Catégories</h1><p class="sub">Touche « Photo » sur une catégorie pour choisir son image.</p><div class="cats">`];
   cats().forEach(c => {
-    const its = S.items.filter(i => i.cat === c.id && isWish(i));
+    const its = S.items.filter(i => i.cat === c.id);
     h.push(tile(c.n, its.length, (S.catImgs || {})[c.id] || (its.find(i => i.img) || {}).img, 'catopen', c.id));
   });
   h.push(`</div><button class="btn o" data-act="newcat">+ Ma propre catégorie</button><button class="btn o" data-act="reorderToggle">Changer l'ordre</button><input type="file" id="cat-file" accept="image/*" class="hidden">`);
@@ -327,7 +329,7 @@ function importItems(arr) {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
-  if (a === 'tab') { ui.tab = b.dataset.tab; ui.catPage = null; ui.reorder = false; ui.prio = null; if (ui.tab === 'feed') { ui.cat = ui.sub = ui.month = null; ui.got = false; } render(); window.scrollTo(0, 0); }
+  if (a === 'tab') { ui.tab = b.dataset.tab; ui.catPage = null; ui.reorder = false; ui.prio = null; ui.status = null; if (ui.tab === 'feed') { ui.cat = ui.sub = ui.month = null; ui.got = false; } render(); window.scrollTo(0, 0); }
   else if (a === 'reorderToggle') { ui.reorder = !ui.reorder; render(); window.scrollTo(0, 0); }
   else if (a === 'move') {
     const y = window.scrollY;
@@ -344,6 +346,7 @@ document.addEventListener('click', async e => {
   else if (a === 'sub' && b.dataset.go) { ui.cat = b.dataset.cat; ui.sub = id; ui.month = null; ui.got = false; ui.tab = 'feed'; ui.catPage = null; render(); window.scrollTo(0, 0); }
   else if (a === 'cat') { ui.cat = id || null; ui.sub = null; ui.month = null; if (!id) ui.got = false; if (b.dataset.go) { ui.tab = 'feed'; ui.catPage = null; } render(); window.scrollTo(0, 0); }
   else if (a === 'sub') { ui.sub = id || null; render(); }
+  else if (a === 'status-f') { ui.status = id || null; render(); }
   else if (a === 'prio') { ui.prio = id ? +id : null; render(); }
   else if (a === 'month') { ui.month = id || null; ui.tab = 'feed'; ui.cat = ui.sub = null; ui.got = false; render(); window.scrollTo(0, 0); }
   else if (a === 'open') detail(id);
