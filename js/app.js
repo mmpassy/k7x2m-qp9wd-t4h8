@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 const KEY = 'wish.v1';
 const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const DEFAULT_CATS = [
@@ -51,7 +51,7 @@ function reorderList(items, kind, cid) {
 }
 const catOf = id => cats().find(c => c.id === id) || DEFAULT_CATS[DEFAULT_CATS.length - 1];
 
-const ui = { reorder: false, catPage: null, tab: 'feed', cat: null, sub: null, sort: 'recent', got: false, month: null };
+const ui = { prio: null, reorder: false, catPage: null, tab: 'feed', cat: null, sub: null, sort: 'recent', got: false, month: null };
 let draft = null, pickCat = null;
 
 const fmt = n => n == null || isNaN(n) ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
@@ -72,8 +72,10 @@ function imgOf(it) {
 }
 function card(it) {
   const d = drop(it);
-  return `<button class="card" data-act="open" data-id="${it.id}">${imgOf(it)}${it.prio === 3 ? '<span class="heart">♥</span>' : ''}
-    <div class="cb"><div class="ct">${esc(it.title)}</div><div class="cm">${it.price != null ? `<b class="num">${fmt(it.price)}</b>` : ''}${d ? `<span class="tag good">−${d}%</span>` : ''}${it.got ? '<span class="tag">À moi ✨</span>' : ''}</div></div></button>`;
+  return `<div class="card">${imgOf(it)}<button class="open" data-act="open" data-id="${it.id}" aria-label="${esc(it.title)}"></button>
+    <button class="tick ${it.got ? 'on' : ''}" data-act="got" data-id="${it.id}" data-q="1" aria-label="${it.got ? 'Remettre dans mes envies' : 'Je l\'ai !'}">✓</button>
+    ${it.prio === 3 && !it.got ? '<span class="heart">♥</span>' : ''}
+    <div class="cb"><div class="ct">${esc(it.title)}</div><div class="cm">${it.price != null ? `<b class="num">${fmt(it.price)}</b>` : ''}${d ? `<span class="tag good">−${d}%</span>` : ''}${it.got && it.gotDate ? `<span class="tag">${MONTHS[+it.gotDate.slice(5, 7) - 1]} ${it.gotDate.slice(0, 4)}</span>` : ''}</div></div></div>`;
 }
 document.addEventListener('error', e => {
   const t = e.target;
@@ -82,10 +84,10 @@ document.addEventListener('error', e => {
 
 /* ---------- Vues ---------- */
 function render() {
-  const nav = [['feed', '✦', 'Envies'], ['cats', '▦', 'Catégories'], ['months', '◷', 'Mois'], ['more', '⋯', 'Plus']];
+  const nav = [['feed', '✦', 'Envies'], ['cats', '▦', 'Catégories'], ['months', '◷', 'Mois'], ['bought', '✓', 'Mes achats'], ['more', '⋯', 'Plus']];
   $('#nav').innerHTML = nav.map(n => `<button class="${ui.tab === n[0] ? 'on' : ''}" data-act="tab" data-tab="${n[0]}"><span class="i">${n[1]}</span>${n[2]}</button>`).join('');
-  $('#fab').classList.toggle('hidden', ui.tab === 'more' || ui.reorder);
-  const v = { feed: vFeed, cats: vCats, months: vMonths, more: vMore }[ui.tab];
+  $('#fab').classList.toggle('hidden', ui.tab === 'more' || ui.tab === 'bought' || ui.reorder);
+  const v = { feed: vFeed, cats: vCats, months: vMonths, bought: vBought, more: vMore }[ui.tab];
   $('#main').innerHTML = v();
 }
 
@@ -106,6 +108,7 @@ function vFeed() {
   let list = all.filter(i => ui.got ? i.got : !i.got);
   if (ui.cat) list = list.filter(i => i.cat === ui.cat);
   if (ui.sub) list = list.filter(i => i.sub === ui.sub);
+  if (ui.prio) list = list.filter(i => i.prio === ui.prio);
   if (ui.month) list = list.filter(i => monthKey(i.added) === ui.month);
   const cs = cats().filter(c => all.some(i => i.cat === c.id));
   let h = `<h1>Wishlist</h1><p class="sub num">${todo.length} envie${todo.length > 1 ? 's' : ''}${total ? ' · ' + fmt(total) + ' en tout' : ''}</p>`;
@@ -114,8 +117,8 @@ function vFeed() {
     const subs = catOf(ui.cat).s;
     if (subs.length) h += `<div class="chips"><button class="chip s ${!ui.sub ? 'on' : ''}" data-act="sub" data-id="">Toutes</button>${subs.map(s => `<button class="chip s ${ui.sub === s ? 'on' : ''}" data-act="sub" data-id="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
   }
-  h += `<div class="tools"><select id="sort" aria-label="Trier"><option value="recent">Plus récentes</option><option value="asc">Prix : du moins cher au plus cher</option><option value="desc">Prix : du plus cher au moins cher</option><option value="prio">Mes coups de cœur d'abord</option></select>
-    <button class="chip ${ui.got ? 'on' : ''}" data-act="gotToggle">À moi ✨</button></div>`;
+  h += `<div class="chips"><button class="chip s ${!ui.prio ? 'on' : ''}" data-act="prio" data-id="">Toutes mes envies</button>${[3, 2, 1].map(p => `<button class="chip s ${ui.prio === p ? 'on' : ''}" data-act="prio" data-id="${p}">${PRIOS[p]}</button>`).join('')}</div>`;
+  h += `<div class="tools"><select id="sort" aria-label="Trier"><option value="recent">Plus récentes</option><option value="asc">Prix : du moins cher au plus cher</option><option value="desc">Prix : du plus cher au moins cher</option><option value="prio">Mes coups de cœur d'abord</option></select></div>`;
   if (ui.month) h += `<div class="chips"><button class="chip on" data-act="month" data-id="">${cap(monthLabel(ui.month))} ✕</button></div>`;
   if (!list.length) {
     h += all.length ? `<div class="empty"><div class="e">🌸</div><p>Rien ici pour l'instant.</p></div>`
@@ -169,6 +172,20 @@ function vMonths() {
   return h;
 }
 
+function vBought() {
+  const l = S.items.filter(i => i.got).sort((a, b) => (b.gotDate || b.added).localeCompare(a.gotDate || a.added));
+  const total = l.reduce((t, i) => t + (i.price || 0), 0);
+  let h = `<h1>Mes achats</h1><p class="sub num">${l.length} article${l.length > 1 ? 's' : ''} à moi${total ? ' · ' + fmt(total) + ' au total' : ''}</p>`;
+  if (!l.length) return h + `<div class="empty"><p class="quote">Chaque envie réalisée<br>se retrouvera ici.</p><p>Sur une envie, touche le ✓ quand tu l'as achetée et reçue.</p></div>`;
+  const by = {};
+  l.forEach(i => (by[monthKey(i.gotDate || i.added)] = by[monthKey(i.gotDate || i.added)] || []).push(i));
+  Object.keys(by).sort().reverse().forEach(k => {
+    const sum = by[k].reduce((t, i) => t + (i.price || 0), 0);
+    h += `<h2>${cap(monthLabel(k))}<span class="muted small num" style="font-family:var(--sans);font-size:13px"> · ${by[k].length} article${by[k].length > 1 ? 's' : ''}${sum ? ' · ' + fmt(sum) : ''}</span></h2><div class="grid">${by[k].map(card).join('')}</div>`;
+  });
+  return h;
+}
+
 function vMore() {
   return `<h1>Plus</h1><p class="sub">Réglages et sauvegarde.</p>
   <h2>Ajout depuis Claude</h2>
@@ -194,11 +211,11 @@ function detail(id) {
   openSheet(`${it.img ? `<img class="big" referrerpolicy="no-referrer" src="${esc(it.img)}" alt="" data-e="${ini(it.cat)}">` : `<div class="ph" style="border-radius:18px">${ini(it.cat)}</div>`}
     <h1 style="margin-top:14px">${esc(it.title)}</h1>
     <div style="margin:6px 0"><span class="price num">${it.price != null ? fmt(it.price) : '—'}</span>${d ? `<span class="old num">${fmt(it.prev)}</span> <span class="tag good">−${d}% 🎉</span>` : ''}</div>
-    <p class="muted small">${esc(c.n)}${it.sub ? ' › ' + esc(it.sub) : ''} · ajouté en ${monthLabel(monthKey(it.added))}${it.prio ? ' · ' + PRIOS[it.prio] : ''}</p>
+    <p class="muted small">${esc(c.n)}${it.sub ? ' › ' + esc(it.sub) : ''} · ajouté en ${monthLabel(monthKey(it.added))}${it.got && it.gotDate ? ' · à moi depuis ' + monthLabel(monthKey(it.gotDate)) : ''}${it.prio ? ' · ' + PRIOS[it.prio] : ''}</p>
     ${it.note ? `<p>${esc(it.note)}</p>` : ''}
     ${it.link ? `<a class="btn g" href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">Voir l'article</a>` : ''}
     ${sites.length ? `<h2>Où le trouver</h2>${sites.map(s => `<a class="site" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(s.name || host(s.url))}</span><b class="num">${s.price != null ? fmt(s.price) : ''}</b></a>`).join('')}` : ''}
-    <div class="row" style="margin-top:6px"><button class="btn ${it.got ? 'o' : 'g'}" data-act="got" data-id="${id}">${it.got ? 'Remettre dans mes envies' : "C'est à moi ✨"}</button></div>
+    <div class="row" style="margin-top:6px"><button class="btn ${it.got ? 'o' : 'g'}" data-act="got" data-id="${id}">${it.got ? 'Remettre dans mes envies' : "Je l'ai ! Acheté et reçu ✨"}</button></div>
     <div class="row"><button class="btn o" data-act="edit" data-id="${id}">Modifier</button><button class="btn o" data-act="del" data-id="${id}">Supprimer</button></div>`);
 }
 
@@ -296,7 +313,7 @@ function importItems(arr) {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
-  if (a === 'tab') { ui.tab = b.dataset.tab; ui.catPage = null; ui.reorder = false; if (ui.tab === 'feed') { ui.cat = ui.sub = ui.month = null; ui.got = false; } render(); window.scrollTo(0, 0); }
+  if (a === 'tab') { ui.tab = b.dataset.tab; ui.catPage = null; ui.reorder = false; ui.prio = null; if (ui.tab === 'feed') { ui.cat = ui.sub = ui.month = null; ui.got = false; } render(); window.scrollTo(0, 0); }
   else if (a === 'reorderToggle') { ui.reorder = !ui.reorder; render(); window.scrollTo(0, 0); }
   else if (a === 'move') {
     const y = window.scrollY;
@@ -313,7 +330,7 @@ document.addEventListener('click', async e => {
   else if (a === 'sub' && b.dataset.go) { ui.cat = b.dataset.cat; ui.sub = id; ui.month = null; ui.got = false; ui.tab = 'feed'; ui.catPage = null; render(); window.scrollTo(0, 0); }
   else if (a === 'cat') { ui.cat = id || null; ui.sub = null; ui.month = null; if (!id) ui.got = false; if (b.dataset.go) { ui.tab = 'feed'; ui.catPage = null; } render(); window.scrollTo(0, 0); }
   else if (a === 'sub') { ui.sub = id || null; render(); }
-  else if (a === 'gotToggle') { ui.got = !ui.got; render(); }
+  else if (a === 'prio') { ui.prio = id ? +id : null; render(); }
   else if (a === 'month') { ui.month = id || null; ui.tab = 'feed'; ui.cat = ui.sub = null; ui.got = false; render(); window.scrollTo(0, 0); }
   else if (a === 'open') detail(id);
   else if (a === 'close') closeSheet();
@@ -321,7 +338,7 @@ document.addEventListener('click', async e => {
   else if (a === 'edit') form(S.items.find(i => i.id === id));
   else if (a === 'fetch') fetchMeta();
   else if (a === 'saveItem') saveItem();
-  else if (a === 'got') { const it = S.items.find(i => i.id === id); it.got = !it.got; save(); closeSheet(); render(); if (it.got) toast('Bravo, une envie de réalisée ✨'); }
+  else if (a === 'got') { const it = S.items.find(i => i.id === id); it.got = !it.got; if (it.got) it.gotDate = new Date().toISOString().slice(0, 10); else delete it.gotDate; save(); const y = window.scrollY; closeSheet(); render(); window.scrollTo(0, y); toast(it.got ? 'Bravo, une envie de réalisée ! Elle est dans Mes achats ✨' : 'Remise dans tes envies'); }
   else if (a === 'del') {
     if (b.dataset.sure) { S.items = S.items.filter(i => i.id !== id); save(); closeSheet(); render(); }
     else { b.dataset.sure = 1; b.textContent = 'Sûre ? Touche encore'; }
